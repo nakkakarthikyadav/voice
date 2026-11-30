@@ -10,6 +10,7 @@ import { HistoryPanel } from "./components/HistoryPanel";
 import { VoiceStage } from "./components/VoiceStage";
 import { WakeWordStudio } from "./components/WakeWordStudio";
 import type {
+  AgentMode,
   AppTab,
   ChatTurn,
   VoiceSettings,
@@ -45,6 +46,15 @@ export default function App() {
   const [liveTranscript, setLiveTranscript] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [serverHealth, setServerHealth] = useState<{
+    geminiConfigured: boolean;
+    haServerConfigured: boolean;
+    haServerHost: string | null;
+  }>({
+    geminiConfigured: true,
+    haServerConfigured: false,
+    haServerHost: null,
+  });
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const keepListeningRef = useRef<boolean>(false);
@@ -52,10 +62,50 @@ export default function App() {
   const settingsRef = useRef<VoiceSettings>(settings);
   const historyRef = useRef<ChatTurn[]>(history);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const haConversationIdRef = useRef<string | undefined>(undefined);
 
   voiceStateRef.current = voiceState;
   settingsRef.current = settings;
   historyRef.current = history;
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/health")
+      .then((res) => res.json())
+      .then(
+        (data: {
+          geminiConfigured?: boolean;
+          haServerConfigured?: boolean;
+          haServerHost?: string | null;
+        }) => {
+          if (!active) return;
+          const geminiOk = Boolean(data.geminiConfigured);
+          const haOk = Boolean(data.haServerConfigured);
+          setServerHealth({
+            geminiConfigured: geminiOk,
+            haServerConfigured: haOk,
+            haServerHost: data.haServerHost ?? null,
+          });
+          if (haOk) {
+            setSettings((prev) => {
+              if (prev.agentMode === "gemini_only" && !prev.haUrl) {
+                return {
+                  ...prev,
+                  agentMode: geminiOk ? "gemini_ha" : "ha_assist",
+                };
+              }
+              return prev;
+            });
+          }
+        }
+      )
+      .catch(() => {
+        // Ignore transient startup health check failure
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const speechSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
 
@@ -175,6 +225,12 @@ export default function App() {
             wakeWord: currentSettings.wakeWord,
             voiceInstruction: currentSettings.voiceInstruction,
             localDateTime: new Date().toLocaleString(),
+            agentMode: currentSettings.agentMode,
+            haUrl: currentSettings.haUrl,
+            haToken: currentSettings.haToken,
+            haAgentId: currentSettings.haAgentId,
+            haConversationId: haConversationIdRef.current,
+            language: navigator.language || "en",
           }),
         });
 
@@ -182,6 +238,9 @@ export default function App() {
           reply?: string;
           spokenReply?: string;
           latencyMs?: number;
+          source?: AgentMode;
+          actionsTaken?: string[];
+          haConversationId?: string;
           error?: string;
         };
 
@@ -191,12 +250,18 @@ export default function App() {
           );
         }
 
+        if (payload.haConversationId) {
+          haConversationIdRef.current = payload.haConversationId;
+        }
+
         const modelTurn: ChatTurn = {
           id: `m-${Date.now()}`,
           role: "model",
           text: payload.reply,
           spokenText: payload.spokenReply || payload.reply,
           latencyMs: payload.latencyMs,
+          source: payload.source,
+          actionsTaken: payload.actionsTaken,
           timestamp: Date.now(),
         };
         setHistory((prev) => [...prev, modelTurn]);
@@ -487,6 +552,10 @@ export default function App() {
               <VoiceStage
                 voiceState={voiceState}
                 settings={settings}
+                haReady={
+                  serverHealth.haServerConfigured ||
+                  Boolean(settings.haUrl.trim() && settings.haToken.trim())
+                }
                 liveTranscript={liveTranscript}
                 latestTurn={latestModelTurn}
                 errorMessage={errorMessage}
@@ -509,6 +578,7 @@ export default function App() {
                   }))
                 }
                 onOpenWakeSettings={() => setActiveTab("wakeword")}
+                onOpenHaSetup={() => setActiveTab("ha-setup")}
               />
             </div>
 
@@ -541,7 +611,14 @@ export default function App() {
 
         {activeTab === "ha-setup" ? (
           <div className="max-w-4xl mx-auto">
-            <HaTroubleshooter wakeWord={settings.wakeWord} />
+            <HaTroubleshooter
+              settings={settings}
+              haServerConfigured={serverHealth.haServerConfigured}
+              haServerHost={serverHealth.haServerHost}
+              geminiConfigured={serverHealth.geminiConfigured}
+              onSaveSettings={setSettings}
+              onSwitchToAssistant={() => setActiveTab("assistant")}
+            />
           </div>
         ) : null}
 

@@ -12,6 +12,11 @@ export const DEFAULT_SETTINGS: VoiceSettings = {
   autoSpeak: true,
   speechRate: 1.0,
   selectedVoiceUri: "",
+  agentMode: "gemini_only",
+  haUrl: "",
+  haToken: "",
+  haAgentId: "",
+  rememberHaOnDevice: true,
 };
 
 export const INITIAL_HISTORY: ChatTurn[] = [
@@ -25,9 +30,9 @@ export const INITIAL_HISTORY: ChatTurn[] = [
   {
     id: "seed-2",
     role: "model",
-    text: "Say your wake word followed by any question, or tap the microphone button below to ask directly without waiting for a trigger.",
+    text: "Say your wake word followed by any question or smart home command, or connect your Home Assistant AI agent in the HA Setup tab.",
     spokenText:
-      "Say your wake word followed by any question, or tap the microphone button below to ask directly without waiting for a trigger.",
+      "Say your wake word followed by any question or smart home command, or connect your Home Assistant AI agent in the HA Setup tab.",
     latencyMs: 640,
     timestamp: Date.now() - 118000,
   },
@@ -49,7 +54,10 @@ export function loadSettings(): VoiceSettings {
 
 export function saveSettings(settings: VoiceSettings): void {
   try {
-    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    const toPersist: VoiceSettings = settings.rememberHaOnDevice
+      ? settings
+      : { ...settings, haToken: "" };
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(toPersist));
   } catch {
     // Ignore storage quota errors
   }

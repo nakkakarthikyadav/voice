@@ -56,7 +56,11 @@ export function HistoryPanel({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                     <span className="font-medium text-slate-900">
-                      {turn.role === "user" ? "You" : assistantName}
+                      {turn.role === "user"
+                        ? "You"
+                        : turn.source === "ha_assist"
+                          ? "Home Assistant Assist"
+                          : assistantName}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">{timeLabel}</span>
@@ -91,6 +95,11 @@ export function HistoryPanel({
                 <p className="text-sm leading-relaxed text-slate-800">
                   {turn.text}
                 </p>
+                {turn.actionsTaken && turn.actionsTaken.length > 0 ? (
+                  <p className="text-xs font-mono text-emerald-700">
+                    Actions: {turn.actionsTaken.join(", ")}
+                  </p>
+                ) : null}
               </li>
             );
           })}

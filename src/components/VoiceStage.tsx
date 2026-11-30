@@ -2,17 +2,18 @@ import React, { useState } from "react";
 import {
   Mic,
   MicOff,
+  Radio,
   Send,
   Square,
   Volume2,
   VolumeX,
-  Radio,
 } from "lucide-react";
-import type { ChatTurn, VoiceSettings, VoiceState } from "../types/voice";
+import type { AgentMode, ChatTurn, VoiceSettings, VoiceState } from "../types/voice";
 
 interface VoiceStageProps {
   voiceState: VoiceState;
   settings: VoiceSettings;
+  haReady: boolean;
   liveTranscript: string;
   latestTurn: ChatTurn | null;
   errorMessage: string | null;
@@ -24,13 +25,26 @@ interface VoiceStageProps {
   onReplayReply: (text: string) => void;
   onToggleAutoSpeak: () => void;
   onOpenWakeSettings: () => void;
+  onOpenHaSetup: () => void;
 }
 
-const QUICK_PROMPTS = [
+const GENERAL_PROMPTS = [
   "Give me a 1-sentence morning briefing.",
-  "Set a mental note: remind me why 5G blocks Home Assistant discovery.",
+  "Set a reminder note for tomorrow morning.",
   "Tell me a quick trivia fact about space.",
 ];
+
+const HA_PROMPTS = [
+  "Turn on the living room light",
+  "What is the indoor temperature right now?",
+  "Check which lights or switches are currently on",
+];
+
+const MODE_LABELS: Record<AgentMode, string> = {
+  ha_assist: "HA Agent",
+  gemini_ha: "Gemini + HA",
+  gemini_only: "Voice Only",
+};
 
 const STATE_LABELS: Record<VoiceState, { title: string; subtitle: string }> = {
   idle: {
@@ -47,7 +61,7 @@ const STATE_LABELS: Record<VoiceState, { title: string; subtitle: string }> = {
   },
   thinking: {
     title: "Thinking",
-    subtitle: "Generating a concise spoken reply.",
+    subtitle: "Contacting your AI agent for a spoken reply.",
   },
   speaking: {
     title: "Speaking",
@@ -62,6 +76,7 @@ const STATE_LABELS: Record<VoiceState, { title: string; subtitle: string }> = {
 export function VoiceStage({
   voiceState,
   settings,
+  haReady,
   liveTranscript,
   latestTurn,
   errorMessage,
@@ -73,12 +88,15 @@ export function VoiceStage({
   onReplayReply,
   onToggleAutoSpeak,
   onOpenWakeSettings,
+  onOpenHaSetup,
 }: VoiceStageProps) {
   const [draft, setDraft] = useState("");
   const meta = STATE_LABELS[voiceState];
   const isWakeActive = voiceState === "wake_listening";
   const isCapturingCommand = voiceState === "command_listening";
   const isBusy = voiceState === "thinking" || voiceState === "speaking";
+  const usingHa = settings.agentMode !== "gemini_only";
+  const quickPrompts = usingHa ? HA_PROMPTS : GENERAL_PROMPTS;
 
   function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -94,7 +112,7 @@ export function VoiceStage({
       data-state={voiceState}
       className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5"
     >
-      {/* Top quiet metadata strip (zero-pill discipline) */}
+      {/* Top quiet metadata strip */}
       <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 min-w-0">
           <span className="font-medium text-slate-900 whitespace-nowrap">
@@ -111,6 +129,14 @@ export function VoiceStage({
               {settings.wakeWord}
             </button>
           </span>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={onOpenHaSetup}
+            className="font-medium text-slate-700 hover:text-sky-700 underline decoration-slate-300 underline-offset-2 whitespace-nowrap"
+          >
+            {MODE_LABELS[settings.agentMode]}
+          </button>
           {latestTurn?.latencyMs ? (
             <>
               <span aria-hidden="true">·</span>
@@ -135,6 +161,22 @@ export function VoiceStage({
           <span>{settings.autoSpeak ? "Audio On" : "Muted"}</span>
         </button>
       </div>
+
+      {/* Inline Home Assistant prompt when HA isn't connected yet */}
+      {!haReady ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+          <span>
+            Connect Home Assistant to control devices or use your HA AI agent.
+          </span>
+          <button
+            type="button"
+            onClick={onOpenHaSetup}
+            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-medium whitespace-nowrap"
+          >
+            Connect HA Agent
+          </button>
+        </div>
+      ) : null}
 
       {/* Center acoustic ring & active state */}
       <div className="flex flex-col items-center text-center py-2 sm:py-3 gap-4">
@@ -173,8 +215,6 @@ export function VoiceStage({
           >
             {isBusy ? (
               <Square className="w-6 h-6 fill-current" aria-hidden="true" />
-            ) : isCapturingCommand ? (
-              <Mic className="w-7 h-7" aria-hidden="true" />
             ) : (
               <Mic className="w-7 h-7" aria-hidden="true" />
             )}
@@ -195,7 +235,6 @@ export function VoiceStage({
           </p>
         </div>
 
-        {/* Live transcript or latest reply */}
         {liveTranscript ? (
           <div className="w-full max-w-xl bg-slate-50 rounded-2xl px-4 py-3 text-left">
             <p className="text-xs font-medium text-slate-500 mb-1">
@@ -218,7 +257,11 @@ export function VoiceStage({
           <div className="w-full max-w-xl bg-[#F6F7F9] rounded-2xl p-4 text-left space-y-2">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-medium text-slate-500">
-                {settings.assistantName} replied
+                {latestTurn.source === "ha_assist"
+                  ? "Home Assistant Assist replied"
+                  : latestTurn.source === "gemini_ha"
+                    ? `${settings.assistantName} (Home Assistant) replied`
+                    : `${settings.assistantName} replied`}
               </span>
               <button
                 type="button"
@@ -232,6 +275,11 @@ export function VoiceStage({
             <p className="text-sm sm:text-base leading-relaxed text-slate-900">
               {latestTurn.text}
             </p>
+            {latestTurn.actionsTaken && latestTurn.actionsTaken.length > 0 ? (
+              <p className="text-xs font-mono text-emerald-700">
+                Actions: {latestTurn.actionsTaken.join(", ")}
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -284,7 +332,7 @@ export function VoiceStage({
             type="text"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder={`Type a message or "${settings.wakeWord} what time is it?"`}
+            placeholder={`Type a message or "${settings.wakeWord} turn on the lights"`}
             className="flex-1 min-h-[48px] px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 focus:bg-white transition-colors"
           />
           <button
@@ -299,7 +347,7 @@ export function VoiceStage({
         </form>
 
         <div className="flex flex-wrap gap-2">
-          {QUICK_PROMPTS.map((prompt) => (
+          {quickPrompts.map((prompt) => (
             <button
               key={prompt}
               type="button"

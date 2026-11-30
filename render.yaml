@@ -13,3 +13,9 @@ services:
         value: production
       - key: GEMINI_API_KEY
         sync: false
+      - key: HA_URL
+        sync: false
+      - key: HA_TOKEN
+        sync: false
+      - key: HA_AGENT_ID
+        sync: false
