@@ -1,0 +1,6 @@
+{
+  "name": "Hermes Voice",
+  "description": "Mobile-ready voice assistant with customizable wake word detection, live spoken replies, and Home Assistant setup diagnostics.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
